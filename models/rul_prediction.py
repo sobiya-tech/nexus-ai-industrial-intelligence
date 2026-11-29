@@ -42,25 +42,20 @@ class RULPredictionModel:
         test_size=0.20
     ):
 
-        if target_column not in dataframe.columns:
+        if not isinstance(dataframe, pd.DataFrame):
+            raise TypeError("Input must be a pandas DataFrame.")
 
+        if target_column not in dataframe.columns:
             raise ValueError(
                 f"Target column '{target_column}' not found."
             )
 
+        if not 0 < test_size < 1:
+            raise ValueError("test_size must be between 0 and 1.")
+
         data = dataframe.dropna(
             subset=[target_column]
         ).copy()
-
-        if len(data) < 10:
-
-            raise ValueError(
-                "Dataset must contain at least 10 valid rows."
-            )
-
-        X = data.drop(
-            columns=[target_column]
-        )
 
         y = pd.to_numeric(
             data[target_column],
@@ -69,20 +64,21 @@ class RULPredictionModel:
 
         valid_rows = y.notna()
 
-        X = X.loc[valid_rows]
+        data = data.loc[valid_rows].copy()
         y = y.loc[valid_rows]
 
-        if len(X) < 10:
-
+        if len(data) < 10:
             raise ValueError(
-                "Not enough valid numerical RUL values."
+                "Dataset must contain at least 10 valid rows."
             )
 
         if not np.isfinite(y).all():
+            raise ValueError("RUL contains invalid values.")
 
-            raise ValueError(
-                "RUL target contains invalid values."
-            )
+        if (y < 0).any():
+            raise ValueError("RUL values cannot be negative.")
+
+        X = data.drop(columns=[target_column])
 
         numeric_columns = X.select_dtypes(
             include=["number"]
@@ -93,45 +89,21 @@ class RULPredictionModel:
         ).columns.tolist()
 
         if not numeric_columns and not categorical_columns:
+            raise ValueError("No usable input features found.")
 
-            raise ValueError(
-                "No usable input features found."
-            )
-
-        # Numerical preprocessing
         numeric_pipeline = Pipeline(steps=[
-
-            (
-                "imputer",
-                SimpleImputer(strategy="median")
-            ),
-
-            (
-                "scaler",
-                StandardScaler()
-            )
-
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler())
         ])
 
-        # Categorical preprocessing
         categorical_pipeline = Pipeline(steps=[
-
-            (
-                "imputer",
-                SimpleImputer(strategy="most_frequent")
-            ),
-
-            (
-                "encoder",
-                OneHotEncoder(handle_unknown="ignore")
-            )
-
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("encoder", OneHotEncoder(handle_unknown="ignore"))
         ])
 
         transformers = []
 
         if numeric_columns:
-
             transformers.append((
                 "numeric",
                 numeric_pipeline,
@@ -139,7 +111,6 @@ class RULPredictionModel:
             ))
 
         if categorical_columns:
-
             transformers.append((
                 "categorical",
                 categorical_pipeline,
@@ -150,14 +121,8 @@ class RULPredictionModel:
             transformers=transformers
         )
 
-        # Regression pipeline
         self.model = Pipeline(steps=[
-
-            (
-                "preprocessor",
-                preprocessor
-            ),
-
+            ("preprocessor", preprocessor),
             (
                 "regressor",
                 RandomForestRegressor(
@@ -167,71 +132,42 @@ class RULPredictionModel:
                     n_jobs=-1
                 )
             )
-
         ])
 
-        # Split data
         X_train, X_test, y_train, y_test = train_test_split(
-
             X,
             y,
-
             test_size=test_size,
-
             random_state=42
-
         )
 
-        # Train
-        self.model.fit(
-            X_train,
-            y_train
+        self.model.fit(X_train, y_train)
+
+        predictions = self.model.predict(X_test)
+
+        predictions = np.maximum(predictions, 0)
+
+        mse = mean_squared_error(
+            y_test,
+            predictions
         )
 
-        # Predict
-        predictions = self.model.predict(
-            X_test
-        )
-
-        predictions = np.maximum(
-            predictions,
-            0
-        )
-
-        # Evaluation
         self.metrics = {
-
             "mae": round(
-                mean_absolute_error(
-                    y_test,
-                    predictions
-                ), 2
+                mean_absolute_error(y_test, predictions), 2
             ),
 
             "rmse": round(
-                np.sqrt(
-                    mean_squared_error(
-                        y_test,
-                        predictions
-                    )
-                ), 2
+                np.sqrt(mse), 2
             ),
 
-            "r2_score": round(
-                r2_score(
-                    y_test,
-                    predictions
-                ), 4
+            "r2_score": (
+                round(r2_score(y_test, predictions), 4)
+                if len(y_test) >= 2 else None
             ),
 
-            "training_samples": int(
-                len(X_train)
-            ),
-
-            "testing_samples": int(
-                len(X_test)
-            )
-
+            "training_samples": int(len(X_train)),
+            "testing_samples": int(len(X_test))
         }
 
         return self.metrics
@@ -243,25 +179,24 @@ class RULPredictionModel:
     def predict(self, input_data):
 
         if self.model is None:
-
             raise ValueError(
                 "Train or load the model first."
             )
 
         if isinstance(input_data, dict):
+            input_data = pd.DataFrame([input_data])
 
-            input_data = pd.DataFrame(
-                [input_data]
+        if not isinstance(input_data, pd.DataFrame):
+            raise TypeError(
+                "Prediction input must be a dictionary or DataFrame."
             )
 
-        predictions = self.model.predict(
-            input_data
-        )
+        if input_data.empty:
+            raise ValueError("Prediction input cannot be empty.")
 
-        predictions = np.maximum(
-            predictions,
-            0
-        )
+        predictions = self.model.predict(input_data)
+
+        predictions = np.maximum(predictions, 0)
 
         return predictions.tolist()
 
@@ -272,20 +207,14 @@ class RULPredictionModel:
     def save_model(self, filepath):
 
         if self.model is None:
-
-            raise ValueError(
-                "No trained model available."
-            )
+            raise ValueError("No trained model available.")
 
         os.makedirs(
             os.path.dirname(filepath) or ".",
             exist_ok=True
         )
 
-        joblib.dump(
-            self,
-            filepath
-        )
+        joblib.dump(self, filepath)
 
     # --------------------------------
     # LOAD MODEL
@@ -295,7 +224,6 @@ class RULPredictionModel:
     def load_model(filepath):
 
         if not os.path.exists(filepath):
-
             raise FileNotFoundError(
                 "Saved RUL model not found."
             )
