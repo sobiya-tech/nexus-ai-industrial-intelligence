@@ -321,3 +321,62 @@ def predict_with_model():
             "success": False,
             "error": "Prediction failed. Check the model and input data."
         }), 500
+# -----------------------------------------
+# MODEL EVALUATION API
+# -----------------------------------------
+
+@api.route("/api/models/evaluate", methods=["POST"])
+def evaluate_model():
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        task_type = data.get("task_type")
+        actual = data.get("actual")
+        predicted = data.get("predicted")
+
+        if actual is None or predicted is None:
+            return jsonify({
+                "success": False,
+                "error": "Actual and predicted values are required."
+            }), 400
+
+        if task_type == "classification":
+
+            metrics = evaluator.evaluate_classification(
+                actual,
+                predicted
+            )
+
+        elif task_type == "regression":
+
+            metrics = evaluator.evaluate_regression(
+                actual,
+                predicted
+            )
+
+        else:
+            return jsonify({
+                "success": False,
+                "error": "Invalid task type."
+            }), 400
+
+        return jsonify({
+            "success": True,
+            "task_type": task_type,
+            "metrics": metrics
+        })
+
+    except (ValueError, TypeError) as error:
+
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+
+        return jsonify({
+            "success": False,
+            "error": "Model evaluation failed."
+        }), 500
