@@ -2,52 +2,73 @@ import os
 import uuid
 import pandas as pd
 
-from flask import (
-    Flask,
-    jsonify,
-    request,
-    send_from_directory
-)
-
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
+from api.routes import api
 
-# -----------------------------------------
+
+# ==========================================
 # APPLICATION CONFIGURATION
-# -----------------------------------------
+# ==========================================
 
-BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 STATIC_FOLDER = os.path.join(BASE_DIR, "static")
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
 
 ALLOWED_EXTENSIONS = {"csv", "xlsx"}
-
-MAX_FILE_SIZE = 16 * 1024 * 1024
+MAX_UPLOAD_SIZE = 16 * 1024 * 1024
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+app = Flask(
+    __name__,
+    static_folder=STATIC_FOLDER
+)
 
-app = Flask(__name__)
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_SIZE
 
 CORS(app)
 
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE
+
+# ==========================================
+# REGISTER ML API BLUEPRINT
+# ==========================================
+
+app.register_blueprint(api)
 
 
-# -----------------------------------------
+# ==========================================
 # HELPER FUNCTIONS
-# -----------------------------------------
+# ==========================================
 
 def allowed_file(filename):
 
     return (
         "." in filename
-        and filename.rsplit(".", 1)[1].lower()
-        in ALLOWED_EXTENSIONS
+        and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
     )
+
+
+def get_dataset_path(filename):
+
+    safe_filename = secure_filename(filename)
+
+    if not safe_filename:
+        return None
+
+    filepath = os.path.join(
+        UPLOAD_FOLDER,
+        safe_filename
+    )
+
+    if os.path.isfile(filepath):
+        return filepath
+
+    return None
 
 
 def read_dataset(filepath):
@@ -57,31 +78,15 @@ def read_dataset(filepath):
     if extension == "csv":
         return pd.read_csv(filepath)
 
-    elif extension == "xlsx":
+    if extension == "xlsx":
         return pd.read_excel(filepath)
 
-    else:
-        raise ValueError("Unsupported file format")
+    raise ValueError("Unsupported dataset format.")
 
 
-def get_dataset_path(filename):
-
-    safe_name = secure_filename(filename)
-
-    if not safe_name:
-        return None
-
-    filepath = os.path.join(UPLOAD_FOLDER, safe_name)
-
-    if not os.path.isfile(filepath):
-        return None
-
-    return filepath
-
-
-# -----------------------------------------
-# HOME ROUTE
-# -----------------------------------------
+# ==========================================
+# DASHBOARD ROUTE
+# ==========================================
 
 @app.route("/")
 def home():
@@ -92,24 +97,24 @@ def home():
     )
 
 
-# -----------------------------------------
+# ==========================================
 # HEALTH CHECK API
-# -----------------------------------------
+# ==========================================
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
 
     return jsonify({
         "success": True,
-        "project": "NEXUS AI",
-        "status": "online",
-        "message": "NEXUS AI backend is running successfully."
+        "application": "NEXUS AI",
+        "version": "1.0.0",
+        "status": "Operational"
     })
 
 
-# -----------------------------------------
+# ==========================================
 # DATASET UPLOAD API
-# -----------------------------------------
+# ==========================================
 
 @app.route("/api/dataset/upload", methods=["POST"])
 def upload_dataset():
@@ -118,12 +123,12 @@ def upload_dataset():
 
         return jsonify({
             "success": False,
-            "error": "No file was selected."
+            "error": "No file provided."
         }), 400
 
     file = request.files["file"]
 
-    if file.filename == "":
+    if not file.filename:
 
         return jsonify({
             "success": False,
@@ -139,10 +144,10 @@ def upload_dataset():
 
     original_name = secure_filename(file.filename)
 
-    extension = original_name.rsplit(".", 1)[1].lower()
-
     unique_name = (
-        f"{uuid.uuid4().hex}_{original_name}"
+        uuid.uuid4().hex[:12]
+        + "_"
+        + original_name
     )
 
     filepath = os.path.join(
@@ -156,14 +161,21 @@ def upload_dataset():
 
         dataframe = read_dataset(filepath)
 
+        if dataframe.empty:
+            os.remove(filepath)
+
+            return jsonify({
+                "success": False,
+                "error": "Uploaded dataset is empty."
+            }), 400
+
         return jsonify({
             "success": True,
             "message": "Dataset uploaded successfully.",
             "filename": unique_name,
-            "original_filename": original_name,
             "rows": int(dataframe.shape[0]),
             "columns": int(dataframe.shape[1]),
-            "file_type": extension.upper()
+            "column_names": dataframe.columns.tolist()
         })
 
     except Exception as error:
@@ -177,9 +189,9 @@ def upload_dataset():
         }), 400
 
 
-# -----------------------------------------
+# ==========================================
 # DATASET SUMMARY API
-# -----------------------------------------
+# ==========================================
 
 @app.route("/api/dataset/summary", methods=["GET"])
 def dataset_summary():
@@ -206,29 +218,19 @@ def dataset_summary():
 
         dataframe = read_dataset(filepath)
 
-        numeric_columns = dataframe.select_dtypes(
-            include=["number"]
-        )
-
-        summary = {
+        return jsonify({
+            "success": True,
             "rows": int(dataframe.shape[0]),
             "columns": int(dataframe.shape[1]),
+            "missing_values": int(dataframe.isnull().sum().sum()),
+            "duplicate_rows": int(dataframe.duplicated().sum()),
             "column_names": dataframe.columns.tolist(),
-            "missing_values": int(
-                dataframe.isnull().sum().sum()
-            ),
-            "duplicate_rows": int(
-                dataframe.duplicated().sum()
-            ),
-            "numeric_columns": numeric_columns.columns.tolist(),
+            "numeric_columns": dataframe.select_dtypes(
+                include="number"
+            ).columns.tolist(),
             "categorical_columns": dataframe.select_dtypes(
                 include=["object", "category"]
             ).columns.tolist()
-        }
-
-        return jsonify({
-            "success": True,
-            "summary": summary
         })
 
     except Exception as error:
@@ -239,9 +241,9 @@ def dataset_summary():
         }), 400
 
 
-# -----------------------------------------
+# ==========================================
 # DATASET PREVIEW API
-# -----------------------------------------
+# ==========================================
 
 @app.route("/api/dataset/preview", methods=["GET"])
 def dataset_preview():
@@ -268,17 +270,14 @@ def dataset_preview():
 
         dataframe = read_dataset(filepath)
 
-        dataframe = dataframe.head(10)
-
-        dataframe = dataframe.astype(object).where(
-            pd.notnull(dataframe),
-            None
+        preview = dataframe.head(10).fillna("").to_dict(
+            orient="records"
         )
 
         return jsonify({
             "success": True,
             "columns": dataframe.columns.tolist(),
-            "data": dataframe.to_dict(orient="records")
+            "preview": preview
         })
 
     except Exception as error:
@@ -289,16 +288,16 @@ def dataset_preview():
         }), 400
 
 
-# -----------------------------------------
+# ==========================================
 # ERROR HANDLERS
-# -----------------------------------------
+# ==========================================
 
 @app.errorhandler(404)
-def page_not_found(error):
+def not_found(error):
 
     return jsonify({
         "success": False,
-        "error": "Requested resource was not found."
+        "error": "Requested resource not found."
     }), 404
 
 
@@ -311,9 +310,9 @@ def file_too_large(error):
     }), 413
 
 
-# -----------------------------------------
-# APPLICATION START
-# -----------------------------------------
+# ==========================================
+# APPLICATION ENTRY POINT
+# ==========================================
 
 if __name__ == "__main__":
 
@@ -321,4 +320,4 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=5000,
         debug=False
-        )
+    )
