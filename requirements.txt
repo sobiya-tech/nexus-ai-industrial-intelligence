@@ -11,3 +11,4 @@ joblib
 shap
 openpyxl
 scipy
+gunicorn
