@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 
 from api.routes import api
 from api.validation import validation_api
+from api.analysis import analysis_api
 
 # ==========================================
 # APPLICATION CONFIGURATION
@@ -40,6 +41,7 @@ CORS(app)
 
 app.register_blueprint(api)
 app.register_blueprint(validation_api)
+app.register_blueprint(analysis_api)
 
 # ==========================================
 # HELPER FUNCTIONS
