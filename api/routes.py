@@ -11,7 +11,7 @@ from models.anomaly_detection import AnomalyDetectionModel
 from models.fault_classification import FaultClassificationModel
 from models.model_registry import ModelRegistry
 from models.prediction_service import PredictionService
-
+from models.model_evaluation import ModelEvaluator
 
 # -----------------------------------------
 # API CONFIGURATION
@@ -37,6 +37,7 @@ ARTIFACT_FOLDER = os.path.join(
 registry = ModelRegistry(ARTIFACT_FOLDER)
 
 prediction_service = PredictionService(ARTIFACT_FOLDER)
+evaluator = ModelEvaluator()
 
 # -----------------------------------------
 # DATASET LOADER
