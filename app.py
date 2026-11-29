@@ -7,7 +7,7 @@ from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
 from api.routes import api
-
+from api.validation import validation_api
 
 # ==========================================
 # APPLICATION CONFIGURATION
@@ -39,7 +39,7 @@ CORS(app)
 # ==========================================
 
 app.register_blueprint(api)
-
+app.register_blueprint(validation_api)
 
 # ==========================================
 # HELPER FUNCTIONS
