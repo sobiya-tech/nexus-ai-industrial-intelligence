@@ -1,169 +1,90 @@
-/**
- * NEXUS AI - API Client
- * Handles communication between frontend and Flask backend.
- */
+/* ==========================================
+   NEXUS AI - API CONNECTION
+   Frontend and Flask Backend Integration
+========================================== */
 
-const NexusAPI = (() => {
+const NEXUS_API = {
+    BASE_URL: window.location.origin,
 
-    const BASE_URL = window.location.origin;
-
-    // --------------------------------
-    // COMMON REQUEST HANDLER
-    // --------------------------------
-
-    async function request(endpoint, options = {}) {
-
+    async request(endpoint, options = {}) {
         try {
-
             const response = await fetch(
-                `${BASE_URL}${endpoint}`,
+                `${this.BASE_URL}${endpoint}`,
                 options
             );
 
             const result = await response.json();
 
-            if (!response.ok || !result.success) {
-
+            if (!response.ok) {
                 throw new Error(
-                    result.error || "API request failed."
+                    result.error || result.message || "API request failed"
                 );
-
             }
 
             return result;
 
         } catch (error) {
-
-            console.error("NEXUS AI API Error:", error);
-
+            console.error("NEXUS API Error:", error);
             throw error;
-
         }
+    },
 
-    }
+    // Check backend connection
+    async checkHealth() {
+        return this.request("/api/health");
+    },
 
-    // --------------------------------
-    // HEALTH CHECK
-    // --------------------------------
-
-    async function healthCheck() {
-
-        return request("/api/health");
-
-    }
-
-    // --------------------------------
-    // DATASET UPLOAD
-    // --------------------------------
-
-    async function uploadDataset(file) {
-
+    // Upload CSV or Excel dataset
+    async uploadDataset(file) {
         const formData = new FormData();
-
         formData.append("file", file);
 
-        return request("/api/dataset/upload", {
+        return this.request("/api/dataset/upload", {
             method: "POST",
             body: formData
         });
+    },
 
-    }
-
-    // --------------------------------
-    // DATASET SUMMARY
-    // --------------------------------
-
-    async function getDatasetSummary(filename) {
-
-        return request(
-            `/api/dataset/summary?filename=${encodeURIComponent(filename)}`
-        );
-
-    }
-
-    // --------------------------------
-    // DATASET PREVIEW
-    // --------------------------------
-
-    async function getDatasetPreview(filename) {
-
-        return request(
-            `/api/dataset/preview?filename=${encodeURIComponent(filename)}`
-        );
-
-    }
-
-    // --------------------------------
-    // DATASET VALIDATION
-    // --------------------------------
-
-    async function validateDataset(filename) {
-
-        return request("/api/dataset/validate", {
+    // Validate uploaded dataset
+    async validateDataset(filename) {
+        return this.request("/api/dataset/validate", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({ filename })
         });
+    },
 
-    }
-
-    // --------------------------------
-    // DATASET ANALYSIS
-    // --------------------------------
-
-    async function analyzeDataset(filename) {
-
-        return request("/api/dataset/analyze", {
+    // Analyze dataset
+    async analyzeDataset(filename) {
+        return this.request("/api/dataset/analyze", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({ filename })
         });
+    },
 
-    }
-
-    // --------------------------------
-    // DATASET VISUALIZATION
-    // --------------------------------
-
-    async function visualizeDataset(filename) {
-
-        return request("/api/dataset/visualize", {
+    // Generate visualizations
+    async visualizeDataset(filename) {
+        return this.request("/api/dataset/visualize", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({ filename })
         });
+    },
 
+    // Get trained models
+    async getModels() {
+        return this.request("/api/models");
     }
+};
 
-    // --------------------------------
-    // MODEL REGISTRY
-    // --------------------------------
+// Make API available to other JavaScript files
+window.NEXUS_API = NEXUS_API;
 
-    async function getModels() {
-
-        return request("/api/models");
-
-    }
-
-    // --------------------------------
-    // PUBLIC API
-    // --------------------------------
-
-    return {
-        healthCheck,
-        uploadDataset,
-        getDatasetSummary,
-        getDatasetPreview,
-        validateDataset,
-        analyzeDataset,
-        visualizeDataset,
-        getModels
-    };
-
-})();
+console.log("NEXUS AI API module loaded.");
