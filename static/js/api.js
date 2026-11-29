@@ -82,6 +82,46 @@ const NEXUS_API = {
     async getModels() {
         return this.request("/api/models");
     }
+   // Generate ML Predictions
+async predict(modelName, inputData) {
+    return this.request("/api/models/predict", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            model_name: modelName,
+            input_data: inputData
+        })
+       // Train Failure Prediction Model
+async trainFailureModel(filename, targetColumn) {
+    return this.request("/api/models/train/failure", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            filename: filename,
+            target_column: targetColumn
+        })
+    });
+},
+
+// Train RUL Prediction Model
+async trainRULModel(filename, targetColumn = "RUL") {
+    return this.request("/api/models/train/rul", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            filename: filename,
+            target_column: targetColumn
+        })
+    });
+}
+    });
+}
 };
 
 // Make API available to other JavaScript files
