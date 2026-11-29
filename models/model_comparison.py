@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 
 from sklearn.base import clone
@@ -39,7 +40,7 @@ class ModelComparison:
         self.label_encoder = LabelEncoder()
 
     # --------------------------------
-    # PREPROCESSING PIPELINE
+    # CREATE PREPROCESSING PIPELINE
     # --------------------------------
 
     def create_preprocessor(self, X):
@@ -87,7 +88,9 @@ class ModelComparison:
 
                 (
                     "encoder",
-                    OneHotEncoder(handle_unknown="ignore")
+                    OneHotEncoder(
+                        handle_unknown="ignore"
+                    )
                 )
 
             ])
@@ -101,7 +104,7 @@ class ModelComparison:
         if not transformers:
 
             raise ValueError(
-                "No usable input features found."
+                "No usable numeric or categorical features found."
             )
 
         return ColumnTransformer(
@@ -109,7 +112,7 @@ class ModelComparison:
         )
 
     # --------------------------------
-    # COMPARE ML MODELS
+    # COMPARE MACHINE LEARNING MODELS
     # --------------------------------
 
     def compare(
@@ -119,12 +122,43 @@ class ModelComparison:
         test_size=0.20
     ):
 
+        if not isinstance(dataframe, pd.DataFrame):
+
+            raise TypeError(
+                "Input must be a pandas DataFrame."
+            )
+
+        if dataframe.empty:
+
+            raise ValueError(
+                "Dataset cannot be empty."
+            )
+
+        if not isinstance(target_column, str):
+
+            raise TypeError(
+                "Target column must be a string."
+            )
+
         if target_column not in dataframe.columns:
 
             raise ValueError(
-                "Target column not found."
+                f"Target column '{target_column}' not found."
             )
 
+        if not isinstance(test_size, (int, float)) or isinstance(test_size, bool):
+
+            raise TypeError(
+                "test_size must be a number."
+            )
+
+        if not 0 < test_size < 1:
+
+            raise ValueError(
+                "test_size must be between 0 and 1."
+            )
+
+        # Remove rows with missing target values
         data = dataframe.dropna(
             subset=[target_column]
         ).copy()
@@ -139,22 +173,56 @@ class ModelComparison:
             columns=[target_column]
         )
 
+        if X.empty or X.shape[1] == 0:
+
+            raise ValueError(
+                "Dataset must contain input features."
+            )
+
+        # Encode target labels
         y = self.label_encoder.fit_transform(
             data[target_column].astype(str)
         )
 
-        if len(set(y)) < 2:
+        number_of_classes = len(
+            self.label_encoder.classes_
+        )
+
+        if number_of_classes < 2:
 
             raise ValueError(
                 "At least two target classes are required."
             )
 
+        # Validate class distribution
         class_counts = pd.Series(y).value_counts()
 
-        stratify_data = (
-            y if class_counts.min() >= 2 else None
+        if class_counts.min() < 2:
+
+            raise ValueError(
+                "Each target class must contain at least two records."
+            )
+
+        # Check train/test split size for stratification
+        total_samples = len(y)
+
+        test_samples = math.ceil(
+            total_samples * test_size
         )
 
+        train_samples = total_samples - test_samples
+
+        stratify_data = None
+
+        if (
+            test_samples >= number_of_classes
+            and train_samples >= number_of_classes
+            and class_counts.min() >= 2
+        ):
+
+            stratify_data = y
+
+        # Split dataset
         X_train, X_test, y_train, y_test = train_test_split(
 
             X,
@@ -168,12 +236,20 @@ class ModelComparison:
 
         )
 
-        preprocessor = self.create_preprocessor(X)
+        # Create preprocessing pipeline
+        preprocessor = self.create_preprocessor(
+            X_train
+        )
+
+        # --------------------------------
+        # DEFINE MACHINE LEARNING MODELS
+        # --------------------------------
 
         models = {
 
             "Random Forest": RandomForestClassifier(
                 n_estimators=200,
+                max_depth=15,
                 random_state=42,
                 class_weight="balanced",
                 n_jobs=-1
@@ -181,6 +257,7 @@ class ModelComparison:
 
             "Extra Trees": ExtraTreesClassifier(
                 n_estimators=200,
+                max_depth=15,
                 random_state=42,
                 class_weight="balanced",
                 n_jobs=-1
@@ -188,117 +265,193 @@ class ModelComparison:
 
             "Gradient Boosting": GradientBoostingClassifier(
                 n_estimators=100,
+                learning_rate=0.05,
+                max_depth=3,
                 random_state=42
             )
 
         }
 
-        # Add XGBoost when available
+        # --------------------------------
+        # ADD XGBOOST IF AVAILABLE
+        # --------------------------------
+
         try:
 
             from xgboost import XGBClassifier
 
+            xgb_parameters = {
+
+                "n_estimators": 150,
+                "max_depth": 5,
+                "learning_rate": 0.05,
+                "random_state": 42,
+                "eval_metric": (
+                    "logloss"
+                    if number_of_classes == 2
+                    else "mlogloss"
+                ),
+                "n_jobs": -1
+
+            }
+
+            if number_of_classes == 2:
+
+                xgb_parameters["objective"] = "binary:logistic"
+
+            else:
+
+                xgb_parameters["objective"] = "multi:softprob"
+
+                xgb_parameters["num_class"] = number_of_classes
+
             models["XGBoost"] = XGBClassifier(
-                n_estimators=150,
-                max_depth=5,
-                learning_rate=0.05,
-                random_state=42,
-                eval_metric="logloss",
-                n_jobs=-1
+                **xgb_parameters
             )
 
         except ImportError:
 
             pass
 
+        # --------------------------------
+        # TRAIN AND EVALUATE MODELS
+        # --------------------------------
+
         self.results = {}
 
         self.best_model = None
+
         self.best_model_name = None
 
         best_score = -1
 
         for name, classifier in models.items():
 
-            pipeline = Pipeline(steps=[
+            try:
 
-                (
-                    "preprocessor",
-                    clone(preprocessor)
-                ),
+                pipeline = Pipeline(steps=[
 
-                (
-                    "classifier",
-                    classifier
+                    (
+                        "preprocessor",
+                        clone(preprocessor)
+                    ),
+
+                    (
+                        "classifier",
+                        classifier
+                    )
+
+                ])
+
+                # Train model
+                pipeline.fit(
+                    X_train,
+                    y_train
                 )
 
-            ])
-
-            pipeline.fit(
-                X_train,
-                y_train
-            )
-
-            predictions = pipeline.predict(
-                X_test
-            )
-
-            metrics = {
-
-                "accuracy": round(
-                    accuracy_score(
-                        y_test,
-                        predictions
-                    ) * 100,
-                    2
-                ),
-
-                "precision": round(
-                    precision_score(
-                        y_test,
-                        predictions,
-                        average="weighted",
-                        zero_division=0
-                    ) * 100,
-                    2
-                ),
-
-                "recall": round(
-                    recall_score(
-                        y_test,
-                        predictions,
-                        average="weighted",
-                        zero_division=0
-                    ) * 100,
-                    2
-                ),
-
-                "f1_score": round(
-                    f1_score(
-                        y_test,
-                        predictions,
-                        average="weighted",
-                        zero_division=0
-                    ) * 100,
-                    2
+                # Generate predictions
+                predictions = pipeline.predict(
+                    X_test
                 )
 
-            }
+                # Calculate metrics
+                metrics = {
 
-            self.results[name] = metrics
+                    "accuracy": round(
+                        accuracy_score(
+                            y_test,
+                            predictions
+                        ) * 100,
+                        2
+                    ),
 
-            if metrics["f1_score"] > best_score:
+                    "precision": round(
+                        precision_score(
+                            y_test,
+                            predictions,
+                            average="weighted",
+                            zero_division=0
+                        ) * 100,
+                        2
+                    ),
 
-                best_score = metrics["f1_score"]
+                    "recall": round(
+                        recall_score(
+                            y_test,
+                            predictions,
+                            average="weighted",
+                            zero_division=0
+                        ) * 100,
+                        2
+                    ),
 
-                self.best_model = pipeline
+                    "f1_score": round(
+                        f1_score(
+                            y_test,
+                            predictions,
+                            average="weighted",
+                            zero_division=0
+                        ) * 100,
+                        2
+                    )
 
-                self.best_model_name = name
+                }
+
+                self.results[name] = {
+
+                    **metrics,
+
+                    "status": "success"
+
+                }
+
+                # Select best model using F1 score
+                if metrics["f1_score"] > best_score:
+
+                    best_score = metrics["f1_score"]
+
+                    self.best_model = pipeline
+
+                    self.best_model_name = name
+
+            except Exception as error:
+
+                self.results[name] = {
+
+                    "status": "failed",
+
+                    "error": str(error)
+
+                }
+
+        # --------------------------------
+        # CHECK MODEL TRAINING RESULTS
+        # --------------------------------
+
+        if self.best_model is None:
+
+            raise RuntimeError(
+                "All machine learning models failed during training."
+            )
+
+        # --------------------------------
+        # RETURN COMPARISON RESULTS
+        # --------------------------------
 
         return {
+
             "results": self.results,
+
             "best_model": self.best_model_name,
-            "best_f1_score": best_score
+
+            "best_f1_score": best_score,
+
+            "training_samples": int(len(X_train)),
+
+            "testing_samples": int(len(X_test)),
+
+            "number_of_classes": number_of_classes
+
         }
 
     # --------------------------------
@@ -307,17 +460,25 @@ class ModelComparison:
 
     def get_rankings(self):
 
-        return sorted(
-            [
-                {
-                    "model": name,
-                    **metrics
-                }
+        successful_models = [
 
-                for name, metrics in self.results.items()
-            ],
+            {
+                "model": name,
+                **metrics
+            }
+
+            for name, metrics in self.results.items()
+
+            if metrics.get("status") == "success"
+
+        ]
+
+        return sorted(
+
+            successful_models,
 
             key=lambda item: item["f1_score"],
 
             reverse=True
-      )
+
+        )
