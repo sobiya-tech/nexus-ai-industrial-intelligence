@@ -301,6 +301,13 @@ class FailurePredictionModel:
         )
 
         return probabilities.tolist()
+    # --------------------------------
+    # PREDICTION SERVICE COMPATIBILITY
+    # --------------------------------
+
+    def predict_proba(self, input_data):
+
+        return self.predict_probability(input_data)
 
     # --------------------------------
     # SAVE MODEL
