@@ -10,6 +10,7 @@ from models.rul_prediction import RULPredictionModel
 from models.anomaly_detection import AnomalyDetectionModel
 from models.fault_classification import FaultClassificationModel
 from models.model_registry import ModelRegistry
+from models.prediction_service import PredictionService
 
 
 # -----------------------------------------
@@ -35,6 +36,7 @@ ARTIFACT_FOLDER = os.path.join(
 
 registry = ModelRegistry(ARTIFACT_FOLDER)
 
+prediction_service = PredictionService(ARTIFACT_FOLDER)
 
 # -----------------------------------------
 # DATASET LOADER
@@ -275,3 +277,46 @@ def list_models():
         "success": True,
         "models": registry.list_models()
     })
+# -----------------------------------------
+# MODEL PREDICTION API
+# -----------------------------------------
+
+@api.route("/api/models/predict", methods=["POST"])
+def predict_with_model():
+
+    try:
+        data = request.get_json(silent=True) or {}
+
+        model_name = data.get("model_name")
+        input_data = data.get("input_data")
+
+        if not model_name or input_data is None:
+            return jsonify({
+                "success": False,
+                "error": "Model name and input data are required."
+            }), 400
+
+        result = prediction_service.predict(
+            model_name,
+            input_data
+        )
+
+        return jsonify(result)
+
+    except FileNotFoundError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 404
+
+    except (ValueError, TypeError) as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        return jsonify({
+            "success": False,
+            "error": "Prediction failed. Check the model and input data."
+        }), 500
